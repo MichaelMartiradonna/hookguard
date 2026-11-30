@@ -1,0 +1,4 @@
+# Runtime (pinned to the versions tested on 2026-11-30)
+fastapi==0.165.0
+httpx==0.29.0
+uvicorn==0.55.0
