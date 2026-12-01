@@ -1,5 +1,7 @@
 # HookGuard
 
+[![tests](https://github.com/MichaelMartiradonna/hookguard/actions/workflows/tests.yml/badge.svg)](https://github.com/MichaelMartiradonna/hookguard/actions/workflows/tests.yml)
+
 A small service that receives webhooks the way integrations need: it checks that each one really came from the sender, processes each event once even when the sender repeats it, keeps retrying a delivery the downstream system can't take right now, and parks what keeps failing where an operator can see it and replay it.
 
 Python, FastAPI and SQLite. No cloud services; runs on one machine.
@@ -35,7 +37,7 @@ Webhooks are how most SaaS tools tell each other that something happened: a form
                                        operator: POST /events/{id}/replay or python -m hookguard replay ID → pending again
 ```
 
-- **Signatures** (`hookguard/signing.py`): `X-HookGuard-Signature: t=<unix time>,v1=<hex HMAC-SHA256 of "t.body">`, compared in constant time, valid for 5 minutes. The same scheme Stripe-style senders use.
+- **Signatures** (`hookguard/signing.py`): `X-HookGuard-Signature: t=<unix time>,v1=<hex HMAC-SHA256 of "t.body">`, compared in constant time, valid for 5 minutes. It's the same `t=…,v1=…` scheme Stripe uses for its webhooks.
 - **Idempotency** (`app.py`, `store.py`): the key is unique in the database, so two concurrent copies can't both be stored. The same key with a different body is refused (409): that's a sender bug, not a retry.
 - **Delivery** (`delivery.py`): retryable failures wait `base x factor^(n-1)` seconds, capped (defaults: 1 s, doubling, 300 s cap, 5 attempts, 10 s timeout), with optional jitter. Each delivery carries the original Idempotency-Key, so a downstream system that honours it also stays clean if a response gets lost and a retry follows.
 - **Crash safety** (`store.py`): a worker claims events with a lease inside one SQLite transaction. If it dies mid-delivery, the lease expires and the event is picked up again; nothing accepted is lost.
@@ -43,7 +45,7 @@ Webhooks are how most SaaS tools tell each other that something happened: a form
 
 ## Run it
 
-Windows PowerShell. Tested on Python 3.14.2. The code needs Python 3.10+ and SQLite 3.35+ (for `RETURNING`).
+Windows PowerShell. Needs Python 3.11+ (the pinned FastAPI and Uvicorn require it) and SQLite 3.35+ (for `RETURNING`). Tested on Python 3.14.2; GitHub Actions runs the tests on 3.12 and 3.13.
 
 ```powershell
 python -m venv .venv
@@ -52,19 +54,19 @@ python -m venv .venv
 .venv\Scripts\python.exe -m pytest              # the test suite
 ```
 
-For a real setup, set the variables in `.env.example` (never commit real values), then in three terminals:
+For a real setup, set the variables listed in `.env.example` as environment variables in each terminal (for example `$env:HOOKGUARD_SECRET = "..."`; HookGuard doesn't read a `.env` file, and real values never go in the repository). Then, in three terminals:
 
 ```powershell
 .venv\Scripts\python.exe -m hookguard serve                               # API on 127.0.0.1:8710
 .venv\Scripts\python.exe -m hookguard worker                              # delivers to HOOKGUARD_TARGET
-.venv\Scripts\python.exe -m hookguard send intake-form contact.json --key contact-1001
+.venv\Scripts\python.exe -m hookguard send intake-form examples\contact.json --key contact-1001
 .venv\Scripts\python.exe -m hookguard events --status dead
 .venv\Scripts\python.exe -m hookguard replay 4
 ```
 
-## Results (run on 2026-11-30)
+## Results (run on 2026-12-01)
 
-**Tests:** `pytest`: **43 passed**. Signing 13, API 8, delivery 19, replay 3. Each behavior has its own test: a bad, forged, stale or tampered signature is rejected and nothing is stored; a duplicate is answered and delivered once; temporary failures retry at exactly 1, 2 and 4 s; `Retry-After` is honoured; persistent failure and non-retryable 4xx land in dead-letter; a crashed worker's claim expires; replay works through the API and the command line. The tests use a mock downstream and a hand-moved clock, so they need no network and take under 2 s.
+**Tests:** `pytest`: **43 passed**. Signing 13, API 8, delivery 19, replay 3. Each behavior has its own test: a bad, forged, stale or tampered signature is rejected and nothing is stored; a duplicate is answered and delivered once; temporary failures retry at exactly 1, 2 and 4 s; `Retry-After` is honoured; persistent failure (logged as `gave_up` on the last attempt) and non-retryable 4xx land in dead-letter; a crashed worker's claim expires; replay works through the API and the command line. The tests use a mock downstream and a hand-moved clock, so they need no network and take under 2 s.
 
 **Demo** (`python -m hookguard demo`): HookGuard and a deliberately unreliable "CRM" running as two real local HTTP servers, with shortened delays (0.2 s base, 4 attempts):
 

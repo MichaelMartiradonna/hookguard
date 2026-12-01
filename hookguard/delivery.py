@@ -37,7 +37,10 @@ def backoff(policy: Policy, attempt: int, rng: Callable[[], float] = random.rand
 
 
 def classify(response: httpx.Response | None, error: Exception | None) -> tuple[str, str, float | None]:
-    """Return (outcome, detail, retry_after_seconds). Outcome is 'delivered', 'retry' or 'reject'."""
+    """Return (outcome, detail, retry_after_seconds). Outcome is 'delivered', 'retry' or 'reject'.
+
+    A 'retry' on the last allowed attempt is logged as 'gave_up' by the caller.
+    """
     if error is not None:
         return "retry", f"{type(error).__name__}: {error}"[:300], None
     code = response.status_code
@@ -89,6 +92,7 @@ class Deliverer:
         else:
             status, next_at = "dead", None
             if outcome == "retry":
+                outcome = "gave_up"
                 detail = f"Gave up after {attempt} attempts; last: {detail}"
         self.store.finish(event.id, attempt, now, outcome, detail, status, next_at)
         return status

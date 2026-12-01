@@ -75,6 +75,7 @@ def test_persistent_failure_lands_in_dead_letter(api, store, clock):
     event = store.get(1)
     assert (event.status, event.attempts) == ("dead", 5)
     assert event.last_error == "Gave up after 5 attempts; last: HTTP 503"
+    assert [row["outcome"] for row in store.attempts(1)] == ["retry"] * 4 + ["gave_up"]
     assert [event.id for event in store.events("dead")] == [1]
 
 
